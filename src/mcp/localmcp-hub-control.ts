@@ -328,6 +328,9 @@ export async function runLocalMcpHubControlTool(name: string, args: Record<strin
     if (!Number.isInteger(generation) || generation < 1) throw new Error("generation must be a positive integer.");
     const handoverAfter = args.handover_after === undefined ? undefined : Number(args.handover_after);
     const idleTimeout = args.idle_timeout === undefined ? undefined : Number(args.idle_timeout);
+    const rawSyncWorkspace = typeof args.sync_workspace === "string" ? args.sync_workspace.trim().toLowerCase() : "off";
+    if (rawSyncWorkspace !== "" && rawSyncWorkspace !== "off" && rawSyncWorkspace !== "source" && rawSyncWorkspace !== "full") throw new Error("sync_workspace must be 'off', 'source', or 'full'.");
+    const syncWorkspace = rawSyncWorkspace === "source" || rawSyncWorkspace === "full" ? rawSyncWorkspace : "off";
     await runGitHubSecretTool("list_github_secrets", repo, targetAccount.token);
     const wf = await workflow(targetAccount.token, repo, wfName);
     await runGitHubSecretTool("set_github_secret", { ...repo, secret_name: "HUB_URLS", value: values.HUB_URLS }, targetAccount.token);
@@ -346,7 +349,8 @@ export async function runLocalMcpHubControlTool(name: string, args: Record<strin
       ...(predecessorId ? { predecessor_id: predecessorId } : {}),
       ...(generation > 1 ? { generation: String(generation) } : {}),
       ...(handoverAfter !== undefined && Number.isInteger(handoverAfter) ? { handover_after: String(handoverAfter) } : {}),
-      ...(idleTimeout !== undefined && Number.isInteger(idleTimeout) ? { idle_timeout: String(idleTimeout) } : {})
+      ...(idleTimeout !== undefined && Number.isInteger(idleTimeout) ? { idle_timeout: String(idleTimeout) } : {}),
+      ...(syncWorkspace !== "off" ? { sync_workspace: syncWorkspace } : {})
     };
     await github(targetAccount.token, path + "/actions/workflows/" + encodeURIComponent(wfName) + "/dispatches", { method: "POST", body: JSON.stringify({ ref: String(repository.default_branch || "main"), inputs: dispatchInputs }) });
     const recent = await runs(targetAccount.token, repo, 10, wfName);

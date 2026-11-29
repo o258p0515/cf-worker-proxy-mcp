@@ -128,7 +128,7 @@ async function ensureProjectResources(ctx: AzureContext, account: RtdbAccount, a
 }
 
 function yamlForRunner() {
-  return `# LOCALMCP_HUB_RUNNER_TEMPLATE: v10
+  return `# LOCALMCP_HUB_RUNNER_TEMPLATE: v11
 parameters:
   - name: os
     type: string
@@ -161,6 +161,10 @@ parameters:
   - name: idle_timeout
     type: number
     default: 0
+  - name: sync_workspace
+    type: string
+    default: off
+    values: [off, source, full]
 variables:
   - group: LocalMCP-Hub-\${{ parameters.account_alias }}
   - name: vmImage
@@ -197,7 +201,7 @@ jobs:
           done
           RUNNER_ID=az-linux-$(Build.BuildId)
           TAGS="provider:azure,os:linux,account:\${{ parameters.account_alias }},run:$(Build.BuildId),name:\${{ parameters.runner_name }},gen:\${{ parameters.generation }},\${{ parameters.runner_tags }}"
-          EXTRA_ARGS=(--duration-seconds "\${{ parameters.duration_seconds }}" --handover-after "\${{ parameters.handover_after }}" --idle-timeout "\${{ parameters.idle_timeout }}" --generation "\${{ parameters.generation }}")
+          EXTRA_ARGS=(--duration-seconds "\${{ parameters.duration_seconds }}" --handover-after "\${{ parameters.handover_after }}" --idle-timeout "\${{ parameters.idle_timeout }}" --generation "\${{ parameters.generation }}" --sync-workspace "\${{ parameters.sync_workspace }}")
           PREDECESSOR_ID="\${{ parameters.predecessor_id }}"
           if [ -n "$PREDECESSOR_ID" ] && [ "$PREDECESSOR_ID" != "none" ]; then EXTRA_ARGS+=(--predecessor-id "$PREDECESSOR_ID"); fi
           STATUS=0
@@ -224,7 +228,7 @@ jobs:
           $tags = 'provider:azure,os:windows,account:\${{ parameters.account_alias }},run:$(Build.BuildId),name:\${{ parameters.runner_name }},gen:\${{ parameters.generation }},\${{ parameters.runner_tags }}'
           $env:HUB_URLS = '$(HUB_URLS)'
           $env:MCP_TOKEN = '$(MCP_TOKEN)'
-          $argList = @('--root', '$(Agent.TempDirectory)\\mcp-root-$(Build.BuildId)', '--tunnel', 'hub', '--hub-urls', $env:HUB_URLS, '--runner-id', $runnerId, '--runner-tags', $tags, '--duration-seconds', '\${{ parameters.duration_seconds }}', '--handover-after', '\${{ parameters.handover_after }}', '--idle-timeout', '\${{ parameters.idle_timeout }}', '--generation', '\${{ parameters.generation }}')
+          $argList = @('--root', '$(Agent.TempDirectory)\\mcp-root-$(Build.BuildId)', '--tunnel', 'hub', '--hub-urls', $env:HUB_URLS, '--runner-id', $runnerId, '--runner-tags', $tags, '--duration-seconds', '\${{ parameters.duration_seconds }}', '--handover-after', '\${{ parameters.handover_after }}', '--idle-timeout', '\${{ parameters.idle_timeout }}', '--generation', '\${{ parameters.generation }}', '--sync-workspace', '\${{ parameters.sync_workspace }}')
           $pred = '\${{ parameters.predecessor_id }}'
           if (-not [string]::IsNullOrWhiteSpace($pred) -and $pred -ne 'none') { $argList += @('--predecessor-id', $pred) }
           $p = Start-Process -FilePath '$(Agent.TempDirectory)\\localmcpcoder-mcp.exe' -ArgumentList $argList -PassThru -NoNewWindow
@@ -255,13 +259,13 @@ async function ensureRunnerYaml(ctx: AzureContext, project: Project, repository:
     if (!(error instanceof Error) || !error.message.includes("HTTP 404")) throw error;
   }
   const yaml = yamlForRunner();
-  if (existing && (typeof existing.content !== "string" || !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v1") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v2") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v3") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v4") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v5") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v6") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v7") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v8") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v9") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v10"))) {
+  if (existing && (typeof existing.content !== "string" || !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v1") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v2") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v3") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v4") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v5") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v6") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v7") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v8") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v9") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v10") && !existing.content.includes("LOCALMCP_HUB_RUNNER_TEMPLATE: v11"))) {
     throw new Error("Azure Repos already contains /azure-pipelines.yml, but it is not managed by LocalMCP Hub. The file was not overwritten; choose another repository or integrate the runner YAML manually.");
   }
   if (existing?.content === yaml) return;
   await request(ctx, "/" + encodeURIComponent(project.name) + "/_apis/git/repositories/" + repository.id + "/pushes", {
     method: "POST",
-    body: JSON.stringify({ refUpdates: [{ name: "refs/heads/" + branch, oldObjectId: ref.objectId }], commits: [{ comment: "ci: update LocalMCP Hub Azure Pipelines runner template v10", changes: [{ changeType: existing ? "edit" : "add", item: { path: "/azure-pipelines.yml" }, newContent: { content: yaml, contentType: "rawtext" } }] }] })
+    body: JSON.stringify({ refUpdates: [{ name: "refs/heads/" + branch, oldObjectId: ref.objectId }], commits: [{ comment: "ci: update LocalMCP Hub Azure Pipelines runner template v11", changes: [{ changeType: existing ? "edit" : "add", item: { path: "/azure-pipelines.yml" }, newContent: { content: yaml, contentType: "rawtext" } }] }] })
   });
 }
 async function bootstrap(ctx: AzureContext, project: Project, repository: Repository, alias: string, pipelineName = "LocalMCP Hub Runner"): Promise<Pipeline> {
@@ -707,7 +711,9 @@ async function runAzureHubToolInternal(name: string, args: Record<string, unknow
     const handoverAfter = Number.isInteger(handoverAfterRaw) ? handoverAfterRaw : 0;
     const idleTimeoutRaw = args.idle_timeout === undefined ? 0 : Number(args.idle_timeout);
     const idleTimeout = Number.isInteger(idleTimeoutRaw) && idleTimeoutRaw >= 0 ? idleTimeoutRaw : 0;
-    const run = await request(ctx, "/" + encodeURIComponent(project.name) + "/_apis/pipelines/" + pipeline.id + "/runs", { method: "POST", body: JSON.stringify({ resources: { repositories: { self: { refName: repo.defaultBranch || "refs/heads/main" } } }, templateParameters: { os, runner_name: runnerName, runner_tags: runnerTags, duration_seconds: duration, account_alias: alias, source_ref: typeof args.source_ref === "string" && /^[A-Za-z0-9_./-]{1,128}$/.test(args.source_ref) ? args.source_ref : "main", predecessor_id: predecessorId, generation, handover_after: handoverAfter, idle_timeout: idleTimeout } }) });
+    const rawSyncWorkspace = typeof args.sync_workspace === "string" ? args.sync_workspace.trim().toLowerCase() : "off";
+    const syncWorkspace = rawSyncWorkspace === "source" || rawSyncWorkspace === "full" ? rawSyncWorkspace : "off";
+    const run = await request(ctx, "/" + encodeURIComponent(project.name) + "/_apis/pipelines/" + pipeline.id + "/runs", { method: "POST", body: JSON.stringify({ resources: { repositories: { self: { refName: repo.defaultBranch || "refs/heads/main" } } }, templateParameters: { os, runner_name: runnerName, runner_tags: runnerTags, duration_seconds: duration, account_alias: alias, source_ref: typeof args.source_ref === "string" && /^[A-Za-z0-9_./-]{1,128}$/.test(args.source_ref) ? args.source_ref : "main", predecessor_id: predecessorId, generation, handover_after: handoverAfter, idle_timeout: idleTimeout, sync_workspace: syncWorkspace } }) });
     const runId = Number(run.id);
     const runnerId = (os === "windows" ? "az-win-" : "az-linux-") + runId;
     const build = await request(ctx, "/" + encodeURIComponent(project.name) + "/_apis/build/builds/" + runId);

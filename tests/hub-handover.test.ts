@@ -259,4 +259,52 @@ describe("internal Hub handover bridge", () => {
     });
     expect(dispatchCalls[0]!.body.inputs.runner_tags).toContain("pair:his-win");
   });
+
+  it("forwards opt-in sync_workspace mode during handover and omits it when off", async () => {
+    const { dispatchCalls } = mockGitHubDispatchFetch({
+      personal: {
+        username: "o258p0515",
+        token: "ghp_test_token_1234567890",
+        description: "Personal",
+        orgs: ["o258p0515"],
+        enabled: true,
+        readonly: false,
+        localmcpgo_secrets: {
+          HUB_URLS: "https://hub.o258p0515.dpdns.org",
+          MCP_TOKEN: "test-mcp-token-at-least-32-chars-0123456789"
+        }
+      }
+    });
+
+    const resOff = await handleHubHandover(new Request("https://proxy.example.com/internal/hub/handover", {
+      method: "POST",
+      headers: { Authorization: controlAuth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        predecessor_id: "gha-nosync-1001",
+        provider: "github",
+        account: "personal",
+        os: "linux",
+        tags: ["provider:github", "os:linux", "agent"],
+        generation: 2
+      })
+    }), makeEnv());
+    expect(resOff.status).toBe(200);
+    expect(dispatchCalls[0]!.body.inputs.sync_workspace).toBeUndefined();
+
+    const resOn = await handleHubHandover(new Request("https://proxy.example.com/internal/hub/handover", {
+      method: "POST",
+      headers: { Authorization: controlAuth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        predecessor_id: "gha-sync-1002",
+        provider: "github",
+        account: "personal",
+        os: "linux",
+        tags: ["provider:github", "os:linux", "agent"],
+        generation: 2,
+        sync_workspace: "source"
+      })
+    }), makeEnv());
+    expect(resOn.status).toBe(200);
+    expect(dispatchCalls[1]!.body.inputs.sync_workspace).toBe("source");
+  });
 });
