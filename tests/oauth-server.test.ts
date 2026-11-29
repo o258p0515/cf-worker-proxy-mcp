@@ -58,4 +58,24 @@ describe("OAuth redirect validation and registration",()=>{
   expect(res.status).toBe(403);
   expect(await res.text()).toContain("MCP_TOKEN mismatch");
  });
+
+ it("fails closed with 503 when MCP_TOKEN is empty and blocks cookie CSRF replay",async()=>{
+  const OAUTH_KV=kv(),envEmpty:any={OAUTH_KV,MCP_TOKEN:"   ",MCP_OAUTH_CLIENT_ID:"github-mcp-client",PUBLIC_ORIGIN:"https://proxy.example"};
+  const failClosed=await handleOAuthRequest(new Request("https://proxy.example/authorize",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({csrf:"x",approval_token:""})}),envEmpty);
+  expect(failClosed.status).toBe(503);
+
+  const env:any={OAUTH_KV,MCP_TOKEN:"approval-secret",MCP_OAUTH_CLIENT_ID:"github-mcp-client",PUBLIC_ORIGIN:"https://proxy.example"};
+  const url=new URL("https://proxy.example/authorize");for(const [k,v] of Object.entries({response_type:"code",client_id:env.MCP_OAUTH_CLIENT_ID,redirect_uri:"https://client.example/callback",code_challenge:"chal123",code_challenge_method:"S256"}))url.searchParams.set(k,v);
+  const get=await handleOAuthRequest(new Request(url),env);
+  expect(get.headers.get("Cache-Control")).toBe("no-store");
+  expect(get.headers.get("X-Frame-Options")).toBe("DENY");
+  const cookie=(get.headers.get("Set-Cookie")||"").split(";")[0],html=await get.text(),csrf=/name="csrf" value="([^"]+)"/.exec(html)?.[1]||"";
+  const body=new URLSearchParams({csrf,client_id:env.MCP_OAUTH_CLIENT_ID,redirect_uri:"https://client.example/callback",code_challenge:"chal123",code_challenge_method:"S256",approval_token:env.MCP_TOKEN});
+  const ok=await handleOAuthRequest(new Request("https://proxy.example/authorize",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Cookie:cookie||""},body}),env);
+  expect(ok.status).toBe(302);
+  expect(ok.headers.get("Set-Cookie")).toContain("Max-Age=0");
+  // Replaying with the same cookie + csrf must fail (single-use enforced via KV)
+  const replay=await handleOAuthRequest(new Request("https://proxy.example/authorize",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Cookie:cookie||""},body}),env);
+  expect(replay.status).toBe(403);
+ });
 });

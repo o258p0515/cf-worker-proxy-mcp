@@ -47,7 +47,8 @@ export default {
     }
     if (["/register", "/authorize", "/token"].includes(path)) {
       const { handleOAuthRequest } = await import("./auth/oauth-server");
-      return withCors(await handleOAuthRequest(req, env));
+      const resp = await handleOAuthRequest(req, env);
+      return path === "/authorize" ? resp : withCors(resp);
     }
     if (["/mcp", "/sse", "/messages"].includes(path)) {
       const auth = await authenticateRequest(req, env);

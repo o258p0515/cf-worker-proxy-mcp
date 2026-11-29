@@ -197,7 +197,7 @@ jobs:
       - bash: |
           set -euo pipefail
           for ts_var in TS_TRUST_CREDS TS_TAGS TS_AUTHKEY; do
-            case "\${!ts_var:-}" in ""|\\$\\(*) unset "$ts_var" ;; esac
+            case "\${!ts_var:-}" in ""|\$\(*) unset "$ts_var" ;; esac
           done
           RUNNER_ID=az-linux-$(Build.BuildId)
           TAGS="provider:azure,os:linux,account:\${{ parameters.account_alias }},run:$(Build.BuildId),name:\${{ parameters.runner_name }},gen:\${{ parameters.generation }},\${{ parameters.runner_tags }}"
@@ -713,7 +713,7 @@ async function runAzureHubToolInternal(name: string, args: Record<string, unknow
     const idleTimeout = Number.isInteger(idleTimeoutRaw) && idleTimeoutRaw >= 0 ? idleTimeoutRaw : 0;
     const rawSyncWorkspace = typeof args.sync_workspace === "string" ? args.sync_workspace.trim().toLowerCase() : "off";
     const syncWorkspace = rawSyncWorkspace === "source" || rawSyncWorkspace === "full" ? rawSyncWorkspace : "off";
-    const run = await request(ctx, "/" + encodeURIComponent(project.name) + "/_apis/pipelines/" + pipeline.id + "/runs", { method: "POST", body: JSON.stringify({ resources: { repositories: { self: { refName: repo.defaultBranch || "refs/heads/main" } } }, templateParameters: { os, runner_name: runnerName, runner_tags: runnerTags, duration_seconds: duration, account_alias: alias, source_ref: typeof args.source_ref === "string" && /^[A-Za-z0-9_./-]{1,128}$/.test(args.source_ref) ? args.source_ref : "main", predecessor_id: predecessorId, generation, handover_after: handoverAfter, idle_timeout: idleTimeout, sync_workspace: syncWorkspace } }) });
+    const run = await request(ctx, "/" + encodeURIComponent(project.name) + "/_apis/pipelines/" + pipeline.id + "/runs", { method: "POST", body: JSON.stringify({ resources: { repositories: { self: { refName: repo.defaultBranch || "refs/heads/main" } } }, templateParameters: { os, runner_name: runnerName, runner_tags: runnerTags, duration_seconds: duration, account_alias: alias, source_ref: typeof args.source_ref === "string" && /^[A-Za-z0-9_./-]{1,128}$/.test(args.source_ref) ? args.source_ref : "main", predecessor_id: predecessorId, generation, handover_after: handoverAfter, idle_timeout: idleTimeout, ...(isDefaultPipeline || syncWorkspace !== "off" ? { sync_workspace: syncWorkspace } : {}) } }) });
     const runId = Number(run.id);
     const runnerId = (os === "windows" ? "az-win-" : "az-linux-") + runId;
     const build = await request(ctx, "/" + encodeURIComponent(project.name) + "/_apis/build/builds/" + runId);

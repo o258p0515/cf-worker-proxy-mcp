@@ -34,7 +34,7 @@ function tagValue(tags: string[], prefix: string): string {
 
 function nextRunnerName(predecessorId: string, tags: string[], generation: number): string {
   const fromTag = tagValue(tags, "name:");
-  const baseRaw = fromTag || predecessorId.replace(/-\d{8,}$/, "");
+  const baseRaw = fromTag || predecessorId.replace(/-\d+$/, "");
   const stripped = baseRaw.replace(/-g\d+$/i, "").replace(/[^A-Za-z0-9_.-]/g, "-").replace(/^-+|-+$/g, "") || "gha";
   const suffix = `-g${generation}`;
   const maxBase = Math.max(1, 64 - suffix.length);
@@ -58,7 +58,18 @@ function sanitizeInheritedTags(tags: string[]): string {
       !t.startsWith("azrepo:") &&
       /^[A-Za-z0-9_.:-]+$/.test(t)
     );
-  return [...new Set(filtered)].join(",");
+  const unique = [...new Set(filtered)];
+  const priority = unique.filter((t) => t.startsWith("pair:"));
+  const rest = unique.filter((t) => !t.startsWith("pair:"));
+  const selected: string[] = [];
+  let total = 0;
+  for (const tag of [...priority, ...rest]) {
+    const nextLen = total === 0 ? tag.length : total + 1 + tag.length;
+    if (nextLen > 300) continue;
+    selected.push(tag);
+    total = nextLen;
+  }
+  return selected.join(",");
 }
 
 function parseRepo(repo: string): { owner?: string; repo?: string } {
@@ -133,7 +144,8 @@ export async function handleHubHandover(req: Request, env: Env): Promise<Respons
   const accountAlias = typeof input.account === "string" ? input.account.trim() : "";
   const repoStr = typeof input.repo === "string" ? input.repo.trim() : "";
   const tags = Array.isArray(input.tags) ? input.tags.map((item) => String(item)) : [];
-  const inheritedTags = sanitizeInheritedTags(tags) || `${os},go,gha,agent`;
+  const defaultProviderTag = rawProvider === "azure" ? "azure" : "gha";
+  const inheritedTags = sanitizeInheritedTags(tags) || `${os},go,${defaultProviderTag},agent`;
   const runnerName = nextRunnerName(predecessorId, tags, generation);
 
   const allAccounts = await getAccounts(env);
@@ -178,6 +190,9 @@ export async function handleHubHandover(req: Request, env: Env): Promise<Respons
     ? input.idle_timeout
     : undefined;
   const rawSyncWorkspace = typeof input.sync_workspace === "string" ? input.sync_workspace.trim().toLowerCase() : "";
+  if (rawSyncWorkspace !== "" && rawSyncWorkspace !== "off" && rawSyncWorkspace !== "source" && rawSyncWorkspace !== "full") {
+    return reply({ error: "sync_workspace must be 'off', 'source', or 'full'" }, 400);
+  }
   const syncWorkspace = rawSyncWorkspace === "source" || rawSyncWorkspace === "full" ? rawSyncWorkspace : undefined;
 
   const workflowTag = tagValue(tags, "workflow:");

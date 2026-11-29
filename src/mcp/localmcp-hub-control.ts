@@ -319,9 +319,10 @@ export async function runLocalMcpHubControlTool(name: string, args: Record<strin
     const runnerOs = args.os === "windows" ? "windows" : "linux";
     const duration = args.duration_seconds === undefined ? 20400 : Number(args.duration_seconds);
     if (!/^[A-Za-z0-9_.-]{1,64}$/.test(runnerName)) throw new Error("runner_name must be 1-64 letters, digits, dot, underscore or hyphen.");
-    if (baseRunnerTags.length > 500 || !/^[A-Za-z0-9_.,:-]*$/.test(baseRunnerTags)) throw new Error("runner_tags contains unsupported characters or is too long.");
+    if (!/^[A-Za-z0-9_.,:-]*$/.test(baseRunnerTags)) throw new Error("runner_tags contains unsupported characters or is too long.");
     if (!Number.isInteger(duration) || duration < 60 || duration > 20400) throw new Error("duration_seconds must be between 60 and 20400.");
     const runnerTags = isDefaultWorkflow ? baseRunnerTags : appendRoutingTags(baseRunnerTags, ["workflow:" + wfName]);
+    if (runnerTags.length > 500) throw new Error("runner_tags contains unsupported characters or is too long.");
     const predecessorId = typeof args.predecessor_id === "string" ? args.predecessor_id.trim() : "";
     if (predecessorId && !/^[A-Za-z0-9._:-]{1,128}$/.test(predecessorId)) throw new Error("predecessor_id contains unsupported characters.");
     const generation = args.generation === undefined ? 1 : Number(args.generation);
@@ -352,11 +353,12 @@ export async function runLocalMcpHubControlTool(name: string, args: Record<strin
       ...(idleTimeout !== undefined && Number.isInteger(idleTimeout) ? { idle_timeout: String(idleTimeout) } : {}),
       ...(syncWorkspace !== "off" ? { sync_workspace: syncWorkspace } : {})
     };
+    const dispatchStartedAt = Date.now() - 2000;
     await github(targetAccount.token, path + "/actions/workflows/" + encodeURIComponent(wfName) + "/dispatches", { method: "POST", body: JSON.stringify({ ref: String(repository.default_branch || "main"), inputs: dispatchInputs }) });
     const recent = await runs(targetAccount.token, repo, 10, wfName);
-    const run = recent.find((item: any) => item.event === "workflow_dispatch" && Date.now() - Date.parse(item.created_at || 0) < 120000);
+    const run = recent.find((item: any) => item.event === "workflow_dispatch" && Date.parse(item.created_at || 0) >= dispatchStartedAt);
     const runnerId = run ? `${runnerName}-${run.id}` : null;
-    return { provider: "github", repository: repo.owner + "/" + repo.repo, workflow: wf.path, workflow_file: wfName, dispatched: true, runner_name: runnerName, runner_os: runnerOs, runner_id: runnerId, runner_tags: ["provider:github", "os:" + runnerOs, "account:" + targetAlias, ...(run ? ["run:" + run.id] : []), "name:" + runnerName, ...runnerTags.split(",")], duration_seconds: duration, run: run ? summary(run) : null, workflow_url: "https://github.com/" + repo.owner + "/" + repo.repo + "/actions/workflows/" + wfName };
+    return { provider: "github", repository: repo.owner + "/" + repo.repo, workflow: wf.path, workflow_file: wfName, dispatched: true, runner_name: runnerName, runner_os: runnerOs, runner_id: runnerId, runner_tags: ["provider:github", "os:" + runnerOs, "account:" + targetAlias, ...(run ? ["run:" + run.id] : []), "name:" + runnerName, "gen:" + generation, ...runnerTags.split(",").filter(Boolean)], duration_seconds: duration, run: run ? summary(run) : null, workflow_url: "https://github.com/" + repo.owner + "/" + repo.repo + "/actions/workflows/" + wfName };
   }
   const wfName = normalizeGitHubWorkflowFilename(args.workflow);
   if (name === "localmcp_hub_runs") return { provider: "github", repository: repo.owner + "/" + repo.repo, workflow_file: wfName, runs: (await runs(targetAccount.token, repo, 20, wfName)).map(summary) };
