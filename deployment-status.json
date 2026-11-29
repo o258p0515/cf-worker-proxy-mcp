@@ -1,1 +1,1 @@
-{ "status": "success", "workflow_run_id": "46217977899", "deployed_commit": "3cad62057c19f8a9d33f92d96a86b507b15634a0", "version": "v.26.1129.0957", "endpoint": "https://github-mcp-proxy.o258p0515.dpdns.org/mcp" }
+{ "status": "success", "workflow_run_id": "46235338057", "deployed_commit": "5daf93247bce3dbfca6fadaf9fd3c16de8f61c1f", "version": "v.26.1129.1351", "endpoint": "https://github-mcp-proxy.o258p0515.dpdns.org/mcp" }
