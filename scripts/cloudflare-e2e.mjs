@@ -83,8 +83,23 @@ try {
   }
 }
 if (!zonesRes.count || !Array.isArray(zonesRes.zones)) throw new Error("No Cloudflare zones returned");
-const zone = zonesRes.zones[0];
-console.log(`[PASS] cf_zone_list: auth_mode=${zonesRes.auth_mode}, primary zone=${zone.name} (${zone.id})`);
+const preferredDomain = String(process.env.CF_DOMAIN || "").trim().toLowerCase();
+const zone = (preferredDomain && zonesRes.zones.find((z) => String(z.name || "").toLowerCase() === preferredDomain)) || zonesRes.zones[0];
+console.log(`[PASS] cf_zone_list: auth_mode=${zonesRes.auth_mode}, zones=${zonesRes.count}, target zone=${zone.name} (${zone.id})`);
+
+// Best-effort cleanup of any leftover E2E TXT record on non-primary zones from an earlier failed run
+for (const otherZone of zonesRes.zones) {
+  if (otherZone.id === zone.id) continue;
+  try {
+    const stray = await call("cf_dns_list", { zone_id: otherZone.id, type: "TXT", name: `hub.${otherZone.name}` });
+    for (const r of stray.records || []) {
+      if (r.content === "blocked" || r.content === '"blocked"') {
+        await call("cf_dns_delete", { zone_id: otherZone.id, record_id: r.id });
+        console.log(`[CLEANUP] Removed stray TXT record ${r.name} (${r.id})`);
+      }
+    }
+  } catch { /* ignore */ }
+}
 
 await expectFailure("block apex DNS upsert", () =>
   call("cf_dns_upsert", { zone_id: zone.id, type: "TXT", name: zone.name, content: "blocked" })
