@@ -64,7 +64,24 @@ if ((listedTools.tools || []).some((t) => t.inputSchema?.properties?.account)) {
 console.log(`[PASS] tools/list exposes all 15 Cloudflare MCP tools without 'account' field`);
 
 console.log("\n=== 2. Verify Zones & Guardrails ===");
-const zonesRes = await call("cf_zone_list", {});
+let zonesRes;
+try {
+  zonesRes = await call("cf_zone_list", {});
+} catch (err) {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes("Cloudflare credentials are not configured in RTDB") && process.env.CF_API_EMAIL && process.env.CF_API_KEY) {
+    console.log("[INFO] Seeding Cloudflare credentials into RTDB localmcpgo_secrets via localmcp_configure_secrets...");
+    const seed = {
+      CF_API_EMAIL: process.env.CF_API_EMAIL,
+      CF_API_KEY: process.env.CF_API_KEY,
+      ...(process.env.CF_DOMAIN ? { CF_DOMAIN: process.env.CF_DOMAIN } : {})
+    };
+    await call("localmcp_configure_secrets", { secrets: seed, replace_existing: false });
+    zonesRes = await call("cf_zone_list", {});
+  } else {
+    throw err;
+  }
+}
 if (!zonesRes.count || !Array.isArray(zonesRes.zones)) throw new Error("No Cloudflare zones returned");
 const zone = zonesRes.zones[0];
 console.log(`[PASS] cf_zone_list: auth_mode=${zonesRes.auth_mode}, primary zone=${zone.name} (${zone.id})`);

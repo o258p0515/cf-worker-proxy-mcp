@@ -61,6 +61,9 @@ jobs:
       - name: Run Cloudflare MCP E2E
         env:
           MCP_TOKEN: ${{ secrets.MCP_TOKEN }}
+          CF_API_EMAIL: ${{ secrets.CF_API_EMAIL }}
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          CF_DOMAIN: ${{ secrets.CF_DOMAIN }}
           TARGET_DOMAIN: ${{ (inputs.mode || 'preview') == 'production' && format('https://{0}', secrets.MCP_DOMAIN) || env.PREVIEW_DOMAIN }}
         run: |
           sleep 5
