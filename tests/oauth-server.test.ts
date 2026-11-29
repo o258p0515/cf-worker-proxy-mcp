@@ -32,4 +32,30 @@ describe("OAuth redirect validation and registration",()=>{
   const refresh=await handleOAuthRequest(new Request("https://proxy.example/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"refresh_token",client_id:env.MCP_OAUTH_CLIENT_ID,client_secret:env.MCP_OAUTH_CLIENT_SECRET,refresh_token:tokens.refresh_token})}),env);
   const rotated:any=await refresh.json();expect(refresh.status).toBe(200);expect(rotated.refresh_token).not.toBe(tokens.refresh_token);
  });
+
+ it("approves via single-use KV CSRF fallback when cookie is missing and trims approval_token",async()=>{
+  const OAUTH_KV=kv(),env:any={OAUTH_KV,MCP_TOKEN:"approval-secret",MCP_OAUTH_CLIENT_ID:"github-mcp-client",MCP_OAUTH_CLIENT_SECRET:"oauth-client-secret-long-enough",PUBLIC_ORIGIN:"https://proxy.example"};
+  const verifier="verifier-string-with-sufficient-entropy-0123456789",challenge=await sha256Base64Url(verifier);
+  const url=new URL("https://proxy.example/authorize");for(const [k,v] of Object.entries({response_type:"code",client_id:env.MCP_OAUTH_CLIENT_ID,redirect_uri:"https://client.example/callback",code_challenge:challenge,code_challenge_method:"S256",state:"s1"}))url.searchParams.set(k,v);
+  const get=await handleOAuthRequest(new Request(url),env);expect(get.status).toBe(200);
+  const html=await get.text(),csrf=/name="csrf" value="([^"]+)"/.exec(html)?.[1]||"";
+  const body=new URLSearchParams({csrf,client_id:env.MCP_OAUTH_CLIENT_ID,redirect_uri:"https://client.example/callback",state:"s1",code_challenge:challenge,code_challenge_method:"S256",approval_token:"  "+env.MCP_TOKEN+"\n"});
+  // No Cookie header (e.g., isolated OAuth popup / WebView)
+  const approve=await handleOAuthRequest(new Request("https://proxy.example/authorize",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body}),env);
+  expect(approve.status).toBe(302);
+  // Replaying same CSRF without cookie must fail (single-use)
+  const replay=await handleOAuthRequest(new Request("https://proxy.example/authorize",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body}),env);
+  expect(replay.status).toBe(403);
+  expect(await replay.text()).toContain("CSRF");
+ });
+ it("returns distinct error when approval_token mismatches",async()=>{
+  const OAUTH_KV=kv(),env:any={OAUTH_KV,MCP_TOKEN:"approval-secret",MCP_OAUTH_CLIENT_ID:"github-mcp-client",PUBLIC_ORIGIN:"https://proxy.example"};
+  const url=new URL("https://proxy.example/authorize");for(const [k,v] of Object.entries({response_type:"code",client_id:env.MCP_OAUTH_CLIENT_ID,redirect_uri:"https://client.example/callback",code_challenge:"challenge123",code_challenge_method:"S256"}))url.searchParams.set(k,v);
+  const get=await handleOAuthRequest(new Request(url),env);
+  const cookie=(get.headers.get("Set-Cookie")||"").split(";")[0],html=await get.text(),csrf=/name="csrf" value="([^"]+)"/.exec(html)?.[1]||"";
+  const body=new URLSearchParams({csrf,client_id:env.MCP_OAUTH_CLIENT_ID,redirect_uri:"https://client.example/callback",code_challenge:"challenge123",code_challenge_method:"S256",approval_token:"wrong-token"});
+  const res=await handleOAuthRequest(new Request("https://proxy.example/authorize",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Cookie:cookie||""},body}),env);
+  expect(res.status).toBe(403);
+  expect(await res.text()).toContain("MCP_TOKEN mismatch");
+ });
 });
