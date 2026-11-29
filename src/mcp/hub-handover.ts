@@ -177,6 +177,8 @@ export async function handleHubHandover(req: Request, env: Env): Promise<Respons
   const idleTimeout = typeof input.idle_timeout === "number" && Number.isInteger(input.idle_timeout)
     ? input.idle_timeout
     : undefined;
+  const rawSyncWorkspace = typeof input.sync_workspace === "string" ? input.sync_workspace.trim().toLowerCase() : "";
+  const syncWorkspace = rawSyncWorkspace === "source" || rawSyncWorkspace === "full" ? rawSyncWorkspace : undefined;
 
   const workflowTag = tagValue(tags, "workflow:");
   const pipelineIdRaw = tagValue(tags, "pipeline_id:");
@@ -194,6 +196,7 @@ export async function handleHubHandover(req: Request, env: Env): Promise<Respons
     ...(durationSeconds !== undefined ? { duration_seconds: durationSeconds } : {}),
     ...(handoverAfter !== undefined ? { handover_after: handoverAfter } : {}),
     ...(idleTimeout !== undefined ? { idle_timeout: idleTimeout } : {}),
+    ...(syncWorkspace ? { sync_workspace: syncWorkspace } : {}),
     ...(targetProvider === "github" && workflowTag ? { workflow: workflowTag } : {}),
     ...(targetProvider === "azure" && pipelineId !== undefined ? { pipeline_id: pipelineId } : {}),
     ...(targetProvider === "azure" && projectTag ? { project: projectTag } : {}),
