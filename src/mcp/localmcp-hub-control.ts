@@ -355,7 +355,7 @@ export async function runLocalMcpHubControlTool(name: string, args: Record<strin
     await github(targetAccount.token, path + "/actions/workflows/" + encodeURIComponent(wfName) + "/dispatches", { method: "POST", body: JSON.stringify({ ref: String(repository.default_branch || "main"), inputs: dispatchInputs }) });
     const recent = await runs(targetAccount.token, repo, 10, wfName);
     const run = recent.find((item: any) => item.event === "workflow_dispatch" && Date.now() - Date.parse(item.created_at || 0) < 120000);
-    const runnerId = run ? (runnerOs === "windows" ? "gh-win-" : "gh-linux-") + run.id : null;
+    const runnerId = run ? `${runnerName}-${run.id}` : null;
     return { provider: "github", repository: repo.owner + "/" + repo.repo, workflow: wf.path, workflow_file: wfName, dispatched: true, runner_name: runnerName, runner_os: runnerOs, runner_id: runnerId, runner_tags: ["provider:github", "os:" + runnerOs, "account:" + targetAlias, ...(run ? ["run:" + run.id] : []), "name:" + runnerName, ...runnerTags.split(",")], duration_seconds: duration, run: run ? summary(run) : null, workflow_url: "https://github.com/" + repo.owner + "/" + repo.repo + "/actions/workflows/" + wfName };
   }
   const wfName = normalizeGitHubWorkflowFilename(args.workflow);

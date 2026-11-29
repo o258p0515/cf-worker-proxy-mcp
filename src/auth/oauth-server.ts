@@ -23,12 +23,26 @@ export async function handleOAuthRequest(req:Request,env:Env):Promise<Response>{
  if(path==="/authorize"&&req.method==="GET"){
   const p=u.searchParams,redirect=p.get("redirect_uri")||"",cid=p.get("client_id")||"",c=await client(env,cid);
   if(p.get("response_type")!=="code"||!c||!isValidRedirectUri(redirect)||(c.redirect_uris&&!c.redirect_uris.includes(redirect))||!p.get("code_challenge")||p.get("code_challenge_method")!=="S256")return new Response("Invalid OAuth authorization request (registered redirect URI and PKCE S256 are required)",{status:400});
-  const csrf=randomToken(24),html='<!doctype html><meta charset="utf-8"><title>Authorize GitHub MCP Proxy</title><h1>Authorize '+esc(c.client_name)+'</h1><p>Redirect destination: <code>'+esc(redirect)+'</code></p><form method="post" action="/authorize"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="client_id" value="'+esc(cid)+'"><input type="hidden" name="redirect_uri" value="'+esc(redirect)+'"><input type="hidden" name="state" value="'+esc(p.get("state")||"")+'"><input type="hidden" name="code_challenge" value="'+esc(p.get("code_challenge")||"")+'"><input type="hidden" name="code_challenge_method" value="'+esc(p.get("code_challenge_method")||"")+'"><label>Enter MCP_TOKEN <input type="password" name="approval_token" required></label><button>Approve</button></form>';
+  const csrf=randomToken(24);
+  if(env.OAUTH_KV)await env.OAUTH_KV.put("oauth:csrf:"+await sha256Hex(csrf),JSON.stringify({clientId:c.client_id,redirectUri:redirect,challenge:p.get("code_challenge")||"",exp:Date.now()+600000}),{expirationTtl:600});
+  const html='<!doctype html><meta charset="utf-8"><title>Authorize GitHub MCP Proxy</title><h1>Authorize '+esc(c.client_name)+'</h1><p>Redirect destination: <code>'+esc(redirect)+'</code></p><form method="post" action="/authorize"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="client_id" value="'+esc(cid)+'"><input type="hidden" name="redirect_uri" value="'+esc(redirect)+'"><input type="hidden" name="state" value="'+esc(p.get("state")||"")+'"><input type="hidden" name="code_challenge" value="'+esc(p.get("code_challenge")||"")+'"><input type="hidden" name="code_challenge_method" value="'+esc(p.get("code_challenge_method")||"")+'"><label>Enter MCP_TOKEN <input type="password" name="approval_token" required></label><button>Approve</button></form>';
   return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Set-Cookie":"mcp_oauth_csrf="+csrf+"; HttpOnly; Secure; SameSite=Lax; Path=/authorize; Max-Age=600"}});
  }
  if(path==="/authorize"&&req.method==="POST"){
   const b:any=await form(req),cookie=req.headers.get("Cookie")||"",m=/mcp_oauth_csrf=([^;]+)/.exec(cookie);
-  if(!m||!timingSafeEqual(m[1]||"",String(b.csrf||""))||!timingSafeEqual(String(b.approval_token||""),env.MCP_TOKEN))return new Response("Authorization denied: invalid CSRF or approval token",{status:403});
+  const csrfInput=String(b.csrf||"").trim(),csrfKey=csrfInput?"oauth:csrf:"+await sha256Hex(csrfInput):"";
+  let csrfValid=Boolean(m&&csrfInput&&timingSafeEqual(m[1]||"",csrfInput));
+  if(!csrfValid&&csrfKey&&env.OAUTH_KV){
+   const rawCsrf=await env.OAUTH_KV.get(csrfKey);
+   if(rawCsrf){
+    await env.OAUTH_KV.delete(csrfKey);
+    try{const v=JSON.parse(rawCsrf);if(v.clientId===String(b.client_id||"")&&v.redirectUri===String(b.redirect_uri||"")&&v.challenge===String(b.code_challenge||"")&&(!v.exp||v.exp>Date.now()))csrfValid=true;}catch{}
+   }
+  }else if(csrfValid&&csrfKey&&env.OAUTH_KV){
+   await env.OAUTH_KV.delete(csrfKey);
+  }
+  if(!csrfValid)return new Response("Authorization denied: invalid or expired CSRF token. Please reload the authorize page and try again.",{status:403});
+  if(!timingSafeEqual(String(b.approval_token||"").trim(),String(env.MCP_TOKEN||"").trim()))return new Response("Authorization denied: invalid approval token (MCP_TOKEN mismatch).",{status:403});
   const c=await client(env,String(b.client_id||"")),redirect=String(b.redirect_uri||"");if(!c||!isValidRedirectUri(redirect)||(c.redirect_uris&&!c.redirect_uris.includes(redirect))||!String(b.code_challenge||"")||b.code_challenge_method!=="S256")return new Response("Invalid OAuth client, unregistered redirect URI, or missing PKCE S256",{status:400});
   const code=randomToken(32);await env.OAUTH_KV.put("oauth:code:"+await sha256Hex(code),JSON.stringify({clientId:c.client_id,redirectUri:redirect,challenge:String(b.code_challenge||""),method:String(b.code_challenge_method||""),exp:Date.now()+300000}),{expirationTtl:300});
   const target=new URL(redirect);target.searchParams.set("code",code);if(b.state)target.searchParams.set("state",String(b.state));
