@@ -7,7 +7,10 @@ describe("agent account and Actions secret controls", () => {
     expect(tools.map(tool => tool.name)).toEqual([
       "list_github_accounts", "select_github_account", "list_github_secrets", "set_github_secret", "delete_github_secret",
       "localmcp_configure_secrets", "localmcp_check_secrets", "localmcp_reset_secrets", "localmcp_check_workflow",
-      "localmcp_start", "localmcp_stop", "localmcp_restart", "localmcp_status", "localmcp_runs", "localmcp_logs", "localmcp_connection_check", "localmcp_hub_check_connection", "localmcp_hub_tools", "localmcp_hub_call", "localmcp_hub_check_secrets", "localmcp_hub_list_workflows", "localmcp_hub_get_workflow", "localmcp_hub_upsert_workflow", "localmcp_hub_delete_workflow", "localmcp_hub_start", "localmcp_hub_runs", "localmcp_hub_status", "localmcp_hub_logs", "localmcp_hub_stop"
+      "localmcp_start", "localmcp_stop", "localmcp_restart", "localmcp_status", "localmcp_runs", "localmcp_logs", "localmcp_connection_check", "localmcp_hub_check_connection", "localmcp_hub_tools", "localmcp_hub_call", "localmcp_hub_check_secrets", "localmcp_hub_list_workflows", "localmcp_hub_get_workflow", "localmcp_hub_upsert_workflow", "localmcp_hub_delete_workflow", "localmcp_hub_start", "localmcp_hub_runs", "localmcp_hub_status", "localmcp_hub_logs", "localmcp_hub_stop",
+      "cf_zone_list", "cf_dns_list", "cf_dns_upsert", "cf_dns_delete",
+      "cf_tunnel_list", "cf_tunnel_get", "cf_tunnel_upsert", "cf_tunnel_sync_token", "cf_tunnel_delete", "cf_expose_host", "cf_unexpose_host",
+      "cf_worker_list", "cf_worker_deploy", "cf_worker_domain_attach", "cf_worker_delete"
     ]);
     expect(tools.find(tool => tool.name === "set_github_secret")?.inputSchema?.required).toEqual(["owner", "repo", "secret_name", "value"]);
     expect(getProxyCustomTools(true).map(tool => tool.name)).toContain("refresh_accounts");

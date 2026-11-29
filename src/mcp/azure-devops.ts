@@ -357,14 +357,26 @@ async function ensureVariableGroup(ctx: AzureContext, project: Project, alias: s
   const groupName = "LocalMCP-Hub-" + alias.replace(/[^A-Za-z0-9_.-]/g, "-");
   const query = await request(ctx, "/" + encodeURIComponent(project.id) + "/_apis/distributedtask/variablegroups?groupName=" + encodeURIComponent(groupName), {}, "7.1");
   let group = (query.value || []).find((v: any) => v.name === groupName);
-  const variables: Record<string, { value: string; isSecret: boolean }> = {
-    HUB_URLS: { value: hubUrls, isSecret: true },
-    MCP_TOKEN: { value: token, isSecret: true },
-    MCP_SHUTDOWN_TOKEN: { value: await deriveShutdownToken(token, alias), isSecret: true }
-  };
+  const variables: Record<string, { value?: string | null; isSecret: boolean }> = {};
+  if (group?.variables && typeof group.variables === "object") {
+    for (const [k, v] of Object.entries(group.variables as Record<string, any>)) {
+      if (/^CF_TUNNEL_TOKEN(?:_[A-Z0-9_]+)?$/.test(k)) {
+        variables[k] = v?.isSecret ? { isSecret: true } : { value: String(v?.value ?? ""), isSecret: false };
+      }
+    }
+  }
+  variables.HUB_URLS = { value: hubUrls, isSecret: true };
+  variables.MCP_TOKEN = { value: token, isSecret: true };
+  variables.MCP_SHUTDOWN_TOKEN = { value: await deriveShutdownToken(token, alias), isSecret: true };
   for (const key of OPTIONAL_TS_SECRETS) {
     const val = String(optionalSecrets[key] || "").trim();
     if (val) variables[key] = { value: val, isSecret: key !== "TS_TAGS" };
+  }
+  for (const [key, rawVal] of Object.entries(optionalSecrets)) {
+    if (/^CF_TUNNEL_TOKEN(?:_[A-Z0-9_]+)?$/.test(key)) {
+      const val = String(rawVal || "").trim();
+      if (val) variables[key] = { value: val, isSecret: true };
+    }
   }
   const payload = { name: groupName, type: "Vsts", description: "LocalMCP Hub runtime credentials for account " + alias, variables, variableGroupProjectReferences: [{ name: groupName, projectReference: { id: project.id, name: project.name } }] };
   if (group) group = await request(ctx, "/_apis/distributedtask/variablegroups/" + group.id, { method: "PUT", body: JSON.stringify({ ...group, ...payload }) }, "7.1");
@@ -439,7 +451,10 @@ async function runAzureHubToolInternal(name: string, args: Record<string, unknow
     const hubUrlConfig = effectiveHubUrls(account, env);
     const hubUrls = hubUrlConfig.value;
     const hubToken = String(secrets(account).MCP_TOKEN || env.MCP_TOKEN || "").trim();
-    const optionalConfigured = OPTIONAL_TS_SECRETS.filter(key => !!String(secrets(account)[key] || "").trim());
+    const optionalConfigured = [
+      ...OPTIONAL_TS_SECRETS.filter(key => !!String(secrets(account)[key] || "").trim()),
+      ...Object.keys(secrets(account)).filter(key => /^CF_TUNNEL_TOKEN(?:_[A-Z0-9_]+)?$/.test(key) && !!String(secrets(account)[key] || "").trim())
+    ];
     return { provider: "azure", account: alias, organization: ctx.org, projects: discovery.projects.map(p => p.name), selected_project: project.name, repositories: repositories.map(r => r.name), pipelines: (discovery.pipelines[project.id] || []).map(p => ({ id: p.id, name: p.name })), credential_validated: true, hub_credentials_ready: !!hubUrls && hubToken.length >= 16, optional_configured_names: optionalConfigured, hub_urls_source: hubUrlConfig.source, missing_hub_secrets: [!hubUrls ? "HUB_URLS" : null, hubToken.length < 16 ? "MCP_TOKEN" : null].filter(Boolean), token_source: secrets(account).MCP_TOKEN ? "RTDB localmcpgo_secrets" : hubToken ? "Proxy runtime MCP_TOKEN" : null, credential_values_returned: false, cache: { discovered_at: new Date(discovery.discovered_at).toISOString(), ttl_seconds: CACHE_TTL_MS / 1000 } };
   }
   if (name === "localmcp_hub_list_workflows") {
@@ -773,4 +788,68 @@ export async function runAzureHubTool(name: string, args: Record<string, unknown
     }
     throw error;
   }
+}
+
+export async function syncAzureVariableGroupSecret(
+  account: RtdbAccount,
+  alias: string,
+  env: any,
+  options: { project?: string; secretName: string; value: string; isSecret?: boolean; pipelineId?: number }
+) {
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(alias)) {
+    throw new Error("Azure account alias must contain only letters, digits, dot, underscore or hyphen (maximum 64 characters).");
+  }
+  const secretName = String(options.secretName || "").trim();
+  if (!/^[A-Z_][A-Z0-9_]{0,99}$/.test(secretName)) {
+    throw new Error("secretName must use uppercase letters, digits, and underscores (1-100 characters).");
+  }
+  const value = String(options.value || "");
+  if (!value) throw new Error("Secret value must be non-empty.");
+
+  const ctx = context(account);
+  const discovery = await discover(ctx, account, alias, env);
+  const project = chooseProject(discovery.projects, options.project);
+  const groupName = "LocalMCP-Hub-" + alias.replace(/[^A-Za-z0-9_.-]/g, "-");
+  const query = await request(
+    ctx,
+    "/" + encodeURIComponent(project.id) + "/_apis/distributedtask/variablegroups?groupName=" + encodeURIComponent(groupName),
+    {},
+    "7.1"
+  );
+  let group = (query.value || []).find((v: any) => v.name === groupName);
+  const variables: Record<string, { value?: string | null; isSecret: boolean }> = {};
+  if (group?.variables && typeof group.variables === "object") {
+    for (const [k, v] of Object.entries(group.variables as Record<string, any>)) {
+      variables[k] = v?.isSecret ? { isSecret: true } : { value: String(v?.value ?? ""), isSecret: false };
+    }
+  }
+  variables[secretName] = { value, isSecret: options.isSecret !== false };
+  const payload = {
+    name: groupName,
+    type: "Vsts",
+    description: "LocalMCP Hub runtime credentials for account " + alias,
+    variables,
+    variableGroupProjectReferences: [{ name: groupName, projectReference: { id: project.id, name: project.name } }]
+  };
+  if (group) {
+    group = await request(ctx, "/_apis/distributedtask/variablegroups/" + group.id, { method: "PUT", body: JSON.stringify({ ...group, ...payload }) }, "7.1");
+  } else {
+    group = await request(ctx, "/_apis/distributedtask/variablegroups", { method: "POST", body: JSON.stringify(payload) }, "7.1");
+  }
+  if (options.pipelineId && Number.isSafeInteger(options.pipelineId) && options.pipelineId > 0) {
+    await request(
+      ctx,
+      "/" + encodeURIComponent(project.id) + "/_apis/pipelines/pipelinepermissions/variablegroup/" + group.id,
+      { method: "PATCH", body: JSON.stringify({ pipelines: [{ id: options.pipelineId, authorized: true }] }) },
+      "7.1-preview.1"
+    );
+  }
+  return {
+    group_id: Number(group.id),
+    group_name: groupName,
+    project: project.name,
+    secret_name: secretName,
+    updated: true,
+    value_returned: false
+  };
 }
